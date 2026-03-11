@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeMatch-MLOps — Real-Time Harmful Behavior Detection | Meetic</title>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #f43f5e;
+            --primary-glow: rgba(244, 63, 94, 0.4);
+            --secondary: #8b5cf6;
+            --accent: #06b6d4;
+            --warning: #f59e0b;
+            --success: #10b981;
+            --danger: #ef4444;
+            --safe: #10b981;
+            --bg-dark: #0a0a0f;
+            --bg-card: #111119;
+            --bg-elevated: #1a1a25;
+            --text-primary: #f1f1f6;
+            --text-secondary: #8e8ea0;
+            --text-muted: #5a5a6e;
+            --border: #2a2a3a;
+            --gradient: linear-gradient(135deg, #f43f5e 0%, #8b5cf6 50%, #06b6d4 100%);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Sora', sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+            min-height: 100vh;
+            background-image:
+                radial-gradient(ellipse at 10% 90%, rgba(244,63,94,0.08) 0%, transparent 50%),
+                radial-gradient(ellipse at 90% 10%, rgba(139,92,246,0.06) 0%, transparent 50%),
+                radial-gradient(ellipse at 50% 50%, rgba(6,182,212,0.03) 0%, transparent 60%);
+        }
+        .header {
+            background: linear-gradient(180deg, rgba(244,63,94,0.05) 0%, transparent 100%);
+            border-bottom: 1px solid var(--border);
+            padding: 0.7rem 2rem;
+            position: sticky; top: 0; z-index: 100;
+            backdrop-filter: blur(20px);
+        }
+        .header-content { max-width: 1800px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; }
+        .logo { display: flex; align-items: center; gap: 0.75rem; }
+        .logo-icon {
+            width: 44px; height: 44px; background: var(--gradient);
+            border-radius: 12px; display: flex; align-items: center; justify-content: center;
+            font-size: 1.3rem; position: relative;
+        }
+        .logo-icon::after {
+            content: ''; position: absolute; inset: -2px; background: var(--gradient);
+            border-radius: 14px; z-index: -1; opacity: 0.5; filter: blur(8px);
+        }
+        .logo-text { font-size: 1.4rem; font-weight: 800; background: var(--gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .logo-subtitle { font-size: 0.58rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 3px; font-weight: 500; }
+        .header-badges { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+        .badge {
+            background: var(--bg-card); border: 1px solid var(--border);
+            padding: 0.3rem 0.65rem; border-radius: 6px; font-size: 0.62rem;
+            color: var(--text-secondary); font-family: 'Fira Code', monospace;
+        }
+        .badge.live {
+            background: rgba(244,63,94,0.15); border-color: var(--primary); color: var(--primary);
+        }
+        .badge.live::before {
+            content: ''; display: inline-block; width: 6px; height: 6px;
+            background: var(--primary); border-radius: 50%; margin-right: 5px;
+            animation: livePulse 1.5s ease-in-out infinite;
+        }
+        @keyframes livePulse {
+            0%,100% { opacity: 1; box-shadow: 0 0 0 0 var(--primary-glow); }
+            50% { opacity: 0.6; box-shadow: 0 0 0 8px transparent; }
+        }
+        .main { max-width: 1800px; margin: 0 auto; padding: 1.2rem 2rem; }
+        .hero { text-align: center; margin-bottom: 1.2rem; }
+        .hero h1 { font-size: 2.2rem; font-weight: 800; margin-bottom: 0.3rem; background: var(--gradient); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .hero p { color: var(--text-secondary); font-size: 0.95rem; }
+        .workspace { display: grid; grid-template-columns: 1fr 400px; gap: 1.2rem; }
+        @media (max-width: 1300px) { .workspace { grid-template-columns: 1fr; } }
+        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+        .card-header {
+            padding: 0.9rem 1.2rem; border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: space-between;
+            background: linear-gradient(180deg, rgba(26,26,37,0.6) 0%, transparent 100%);
+        }
+        .card-title { font-size: 0.85rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
+        .card-body { padding: 1.2rem; }
+
+        /* Pipeline Viz */
+        .pipeline-container {
+            background: var(--bg-dark); border-radius: 12px; padding: 1.5rem;
+            position: relative; overflow: hidden; min-height: 220px; margin-bottom: 1rem;
+        }
+        .pipeline-flow { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: nowrap; }
+        .pipeline-node {
+            background: var(--bg-elevated); border: 1px solid var(--border);
+            border-radius: 12px; padding: 1rem 0.8rem; text-align: center;
+            min-width: 120px; flex: 1; position: relative; transition: all 0.4s;
+        }
+        .pipeline-node.active { border-color: var(--primary); box-shadow: 0 0 25px rgba(244,63,94,0.2); }
+        .pipeline-node.success { border-color: var(--success); box-shadow: 0 0 25px rgba(16,185,129,0.2); }
+        .pipeline-node-icon { font-size: 1.5rem; margin-bottom: 0.4rem; }
+        .pipeline-node-name { font-size: 0.72rem; font-weight: 600; margin-bottom: 0.15rem; }
+        .pipeline-node-meta { font-size: 0.6rem; color: var(--text-muted); font-family: 'Fira Code', monospace; }
+        .pipeline-arrow { color: var(--text-muted); font-size: 1.2rem; flex-shrink: 0; }
+        .pipeline-arrow.active { color: var(--primary); animation: arrowPulse 1s infinite; }
+        @keyframes arrowPulse { 0%,100%{opacity:0.5;} 50%{opacity:1;} }
+        .pipeline-node-status {
+            position: absolute; top: -6px; right: -6px; width: 14px; height: 14px;
+            border-radius: 50%; border: 2px solid var(--bg-card);
+        }
+
+        /* Message Stream */
+        .stream-container {
+            background: var(--bg-dark); border-radius: 12px; padding: 1rem;
+            height: 280px; overflow-y: auto; margin-bottom: 1rem;
+        }
+        .msg-item {
+            display: flex; gap: 0.7rem; padding: 0.65rem 0.8rem;
+            background: var(--bg-elevated); border-radius: 10px; margin-bottom: 0.4rem;
+            border-left: 3px solid var(--border); animation: slideIn 0.3s ease;
+            font-size: 0.8rem;
+        }
+        .msg-item.flagged { border-left-color: var(--danger); background: rgba(239,68,68,0.06); }
+        .msg-item.safe { border-left-color: var(--success); }
+        .msg-item.warning { border-left-color: var(--warning); }
+        @keyframes slideIn { from{opacity:0;transform:translateX(-8px);} to{opacity:1;transform:translateX(0);} }
+        .msg-avatar {
+            width: 32px; height: 32px; border-radius: 8px; display: flex;
+            align-items: center; justify-content: center; font-size: 0.9rem; flex-shrink: 0;
+        }
+        .msg-item.flagged .msg-avatar { background: rgba(239,68,68,0.2); }
+        .msg-item.safe .msg-avatar { background: rgba(16,185,129,0.2); }
+        .msg-item.warning .msg-avatar { background: rgba(245,158,11,0.2); }
+        .msg-body { flex: 1; min-width: 0; }
+        .msg-user { font-size: 0.7rem; font-weight: 600; margin-bottom: 0.1rem; }
+        .msg-text { font-size: 0.72rem; color: var(--text-secondary); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .msg-tag {
+            font-size: 0.58rem; font-family: 'Fira Code', monospace; padding: 0.15rem 0.4rem;
+            border-radius: 4px; font-weight: 600; flex-shrink: 0; align-self: center;
+        }
+        .msg-item.flagged .msg-tag { background: rgba(239,68,68,0.2); color: var(--danger); }
+        .msg-item.safe .msg-tag { background: rgba(16,185,129,0.2); color: var(--success); }
+        .msg-item.warning .msg-tag { background: rgba(245,158,11,0.2); color: var(--warning); }
+
+        /* Controls */
+        .controls { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+        .control-btn {
+            flex: 1; padding: 0.7rem; background: var(--bg-elevated);
+            border: 1px solid var(--border); border-radius: 10px;
+            color: var(--text-primary); font-family: 'Sora', sans-serif;
+            font-size: 0.78rem; font-weight: 600; cursor: pointer;
+            transition: all 0.3s; display: flex; align-items: center;
+            justify-content: center; gap: 0.4rem;
+        }
+        .control-btn:hover { border-color: var(--primary); background: rgba(244,63,94,0.1); }
+        .control-btn.active { border-color: var(--primary); background: rgba(244,63,94,0.2); color: var(--primary); }
+
+        /* Metrics Row */
+        .metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
+        .metric-card {
+            background: var(--bg-elevated); border-radius: 10px; padding: 0.8rem;
+            text-align: center; border: 1px solid var(--border);
+        }
+        .metric-value { font-size: 1.3rem; font-weight: 700; font-family: 'Fira Code', monospace; }
+        .metric-value.red { color: var(--danger); }
+        .metric-value.green { color: var(--success); }
+        .metric-value.yellow { color: var(--warning); }
+        .metric-value.blue { color: var(--accent); }
+        .metric-label { font-size: 0.58rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 0.15rem; }
+
+        /* Drift Chart */
+        .drift-chart { background: var(--bg-dark); border-radius: 12px; padding: 1rem; }
+        .drift-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+        .drift-title { font-size: 0.8rem; font-weight: 600; }
+        .drift-canvas { width: 100%; height: 120px; }
+
+        /* Sidebar cards */
+        .sidebar { display: flex; flex-direction: column; gap: 1rem; }
+        .model-info { background: var(--bg-elevated); border-radius: 12px; padding: 1rem; }
+        .model-header { display: flex; align-items: center; gap: 0.7rem; margin-bottom: 0.8rem; }
+        .model-icon { width: 46px; height: 46px; background: var(--gradient); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; }
+        .model-name { font-size: 0.95rem; font-weight: 700; }
+        .model-version { font-size: 0.68rem; color: var(--text-muted); font-family: 'Fira Code', monospace; }
+        .model-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.4rem; }
+        .model-stat { background: var(--bg-dark); border-radius: 8px; padding: 0.7rem; text-align: center; }
+        .model-stat-value { font-size: 1.1rem; font-weight: 700; font-family: 'Fira Code', monospace; color: var(--primary); }
+        .model-stat-label { font-size: 0.56rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; }
+
+        /* Vertex AI Status */
+        .vertex-status { background: var(--bg-elevated); border-radius: 12px; padding: 1rem; }
+        .vertex-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0.6rem 0; border-bottom: 1px solid rgba(42,42,58,0.5);
+        }
+        .vertex-item:last-child { border-bottom: none; }
+        .vertex-label { font-size: 0.72rem; color: var(--text-secondary); }
+        .vertex-value { font-size: 0.72rem; font-family: 'Fira Code', monospace; font-weight: 600; }
+        .vertex-value.ok { color: var(--success); }
+        .vertex-value.warn { color: var(--warning); }
+
+        /* Alert Log */
+        .alert-log { max-height: 220px; overflow-y: auto; }
+        .alert-item {
+            display: flex; gap: 0.6rem; padding: 0.6rem; background: var(--bg-elevated);
+            border-radius: 8px; margin-bottom: 0.4rem; border-left: 3px solid var(--danger);
+            animation: slideIn 0.3s;
+        }
+        .alert-icon { font-size: 1rem; }
+        .alert-content { flex: 1; }
+        .alert-title { font-size: 0.75rem; font-weight: 600; }
+        .alert-meta { font-size: 0.62rem; color: var(--text-muted); font-family: 'Fira Code', monospace; }
+
+        /* Processing Overlay */
+        .processing-overlay {
+            position: fixed; inset: 0; background: rgba(10,10,15,0.97);
+            display: none; flex-direction: column; align-items: center;
+            justify-content: center; z-index: 1000;
+        }
+        .processing-overlay.active { display: flex; }
+        .shield-anim { width: 100px; height: 100px; margin-bottom: 1.5rem; position: relative; }
+        .shield-ring {
+            position: absolute; inset: 0; border: 3px solid transparent;
+            border-top-color: var(--primary); border-radius: 50%;
+            animation: spin 1.2s linear infinite;
+        }
+        .shield-ring:nth-child(2) {
+            inset: 10px; border-top-color: var(--secondary);
+            animation-duration: 1.8s; animation-direction: reverse;
+        }
+        .shield-ring:nth-child(3) {
+            inset: 20px; border-top-color: var(--accent);
+            animation-duration: 2.4s;
+        }
+        .shield-center {
+            position: absolute; inset: 30px; display: flex; align-items: center;
+            justify-content: center; font-size: 1.8rem;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .processing-text { font-size: 1rem; font-weight: 700; margin-bottom: 0.4rem; }
+        .processing-stage { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1.2rem; font-family: 'Fira Code', monospace; }
+        .processing-progress { width: 260px; height: 4px; background: var(--bg-elevated); border-radius: 3px; overflow: hidden; }
+        .processing-bar { height: 100%; background: var(--gradient); width: 0%; transition: width 0.3s; }
+
+        /* Toast */
+        .toast {
+            position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--bg-card);
+            border: 1px solid var(--border); border-radius: 12px; padding: 0.8rem 1.2rem;
+            display: flex; align-items: center; gap: 0.6rem;
+            box-shadow: 0 15px 50px rgba(0,0,0,0.6);
+            transform: translateY(100px); opacity: 0;
+            transition: all 0.4s cubic-bezier(0.4,0,0.2,1); z-index: 1000;
+        }
+        .toast.show { transform: translateY(0); opacity: 1; }
+        .toast-icon { font-size: 1.2rem; }
+        .toast-title { font-size: 0.8rem; font-weight: 600; }
+        .toast-message { font-size: 0.65rem; color: var(--text-muted); }
+
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: var(--bg-dark); }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="header-content">
+            <div class="logo">
+                <div class="logo-icon">🛡️</div>
+                <div>
+                    <div class="logo-text">SafeMatch-MLOps</div>
+                    <div class="logo-subtitle">Meetic Harmful Behavior Detection</div>
+                </div>
+            </div>
+            <div class="header-badges">
+                <span class="badge live">● Monitoring</span>
+                <span class="badge">Vertex AI</span>
+                <span class="badge">Cloud Run</span>
+                <span class="badge">Kafka Streaming</span>
+                <span class="badge">&lt;80ms p99</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="main">
+        <div class="hero">
+            <h1>🛡️ Real-Time Trust & Safety Pipeline</h1>
+            <p>Detect scam profiles, toxic messaging & fraudulent behavior across 20+ countries — before users are harmed</p>
+        </div>
+
+        <div class="workspace">
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">⚙️ ML Pipeline — Live Inference</h3>
+                    <span style="font-size:0.68rem;color:var(--text-muted);font-family:'Fira Code';" id="pipelineStatus">IDLE</span>
+                </div>
+                <div class="card-body">
+                    <div class="pipeline-container">
+                        <div class="pipeline-flow">
+                            <div class="pipeline-node" id="node-ingest">
+                                <div class="pipeline-node-status" style="background:var(--text-muted);" id="status-ingest"></div>
+                                <div class="pipeline-node-icon">📡</div>
+                                <div class="pipeline-node-name">Kafka Ingest</div>
+                                <div class="pipeline-node-meta" id="meta-ingest">0 msg/s</div>
+                            </div>
+                            <div class="pipeline-arrow" id="arrow1">→</div>
+                            <div class="pipeline-node" id="node-preprocess">
+                                <div class="pipeline-node-status" style="background:var(--text-muted);" id="status-preprocess"></div>
+                                <div class="pipeline-node-icon">🔧</div>
+                                <div class="pipeline-node-name">Preprocessing</div>
+                                <div class="pipeline-node-meta" id="meta-preprocess">tokenize + embed</div>
+                            </div>
+                            <div class="pipeline-arrow" id="arrow2">→</div>
+                            <div class="pipeline-node" id="node-model">
+                                <div class="pipeline-node-status" style="background:var(--text-muted);" id="status-model"></div>
+                                <div class="pipeline-node-icon">🧠</div>
+                                <div class="pipeline-node-name">SafeMatch Model</div>
+                                <div class="pipeline-node-meta" id="meta-model">Vertex AI Endpoint</div>
+                            </div>
+                            <div class="pipeline-arrow" id="arrow3">→</div>
+                            <div class="pipeline-node" id="node-action">
+                                <div class="pipeline-node-status" style="background:var(--text-muted);" id="status-action"></div>
+                                <div class="pipeline-node-icon">⚡</div>
+                                <div class="pipeline-node-name">Action Engine</div>
+                                <div class="pipeline-node-meta" id="meta-action">warn / block / ban</div>
+                            </div>
+                            <div class="pipeline-arrow" id="arrow4">→</div>
+                            <div class="pipeline-node" id="node-monitor">
+                                <div class="pipeline-node-status" style="background:var(--text-muted);" id="status-monitor"></div>
+                                <div class="pipeline-node-icon">📊</div>
+                                <div class="pipeline-node-name">Monitoring</div>
+                                <div class="pipeline-node-meta" id="meta-monitor">Grafana + alerts</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="metrics-row">
+                        <div class="metric-card">
+                            <div class="metric-value red" id="flaggedCount">0</div>
+                            <div class="metric-label">Flagged</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value green" id="safeCount">0</div>
+                            <div class="metric-label">Safe</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value yellow" id="warningCount">0</div>
+                            <div class="metric-label">Warnings</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value blue" id="throughput">0</div>
+                            <div class="metric-label">msg/sec</div>
+                        </div>
+                    </div>
+
+                    <div class="controls">
+                        <button class="control-btn" id="startBtn" onclick="togglePipeline()">
+                            <span id="startIcon">▶️</span>
+                            <span id="startText">Start Pipeline</span>
+                        </button>
+                        <button class="control-btn" onclick="resetPipeline()">🔄 Reset</button>
+                        <button class="control-btn" onclick="injectScam()">🎭 Inject Scam</button>
+                        <button class="control-btn" onclick="injectToxic()">💬 Inject Toxic</button>
+                    </div>
+
+                    <div class="stream-container" id="messageStream">
+                        <div style="color:var(--text-muted);font-size:0.8rem;text-align:center;padding:3rem;">
+                            Start the pipeline to see live message classification
+                        </div>
+                    </div>
+
+                    <div class="drift-chart">
+                        <div class="drift-header">
+                            <span class="drift-title">📉 Model Drift Monitor</span>
+                            <span style="font-size:0.65rem;color:var(--text-muted);font-family:'Fira Code';" id="driftValue">PSI: 0.000</span>
+                        </div>
+                        <canvas class="drift-canvas" id="driftCanvas"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sidebar">
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">🧠 Model Info</h3></div>
+                    <div class="card-body">
+                        <div class="model-info">
+                            <div class="model-header">
+                                <div class="model-icon">🛡️</div>
+                                <div>
+                                    <div class="model-name">SafeMatch Classifier</div>
+                                    <div class="model-version">v3.2.0 • TF Serving</div>
+                                </div>
+                            </div>
+                            <div class="model-stats">
+                                <div class="model-stat">
+                                    <div class="model-stat-value" id="latencyVal">—</div>
+                                    <div class="model-stat-label">p99 Latency (ms)</div>
+                                </div>
+                                <div class="model-stat">
+                                    <div class="model-stat-value">96.2%</div>
+                                    <div class="model-stat-label">F1-Score</div>
+                                </div>
+                                <div class="model-stat">
+                                    <div class="model-stat-value">0.3%</div>
+                                    <div class="model-stat-label">False Positive</div>
+                                </div>
+                                <div class="model-stat">
+                                    <div class="model-stat-value">18</div>
+                                    <div class="model-stat-label">Languages</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">☁️ Vertex AI Status</h3></div>
+                    <div class="card-body">
+                        <div class="vertex-status">
+                            <div class="vertex-item">
+                                <span class="vertex-label">Endpoint</span>
+                                <span class="vertex-value ok" id="endpointStatus">—</span>
+                            </div>
+                            <div class="vertex-item">
+                                <span class="vertex-label">Replicas</span>
+                                <span class="vertex-value" id="replicaCount" style="color:var(--accent);">—</span>
+                            </div>
+                            <div class="vertex-item">
+                                <span class="vertex-label">GPU Utilization</span>
+                                <span class="vertex-value" id="gpuUtil" style="color:var(--warning);">—</span>
+                            </div>
+                            <div class="vertex-item">
+                                <span class="vertex-label">Last Retrain</span>
+                                <span class="vertex-value" style="color:var(--text-secondary);">2h 14m ago</span>
+                            </div>
+                            <div class="vertex-item">
+                                <span class="vertex-label">Docker Image</span>
+                                <span class="vertex-value" style="color:var(--text-secondary);">gcr.io/meetic/safe:3.2</span>
+                            </div>
+                            <div class="vertex-item">
+                                <span class="vertex-label">CI/CD</span>
+                                <span class="vertex-value ok" id="cicdStatus">—</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">🚨 Alert Feed</h3>
+                        <span style="font-size:0.62rem;color:var(--text-muted);" id="alertFeedCount">0 alerts</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="alert-log" id="alertLog">
+                            <div style="color:var(--text-muted);font-size:0.8rem;text-align:center;padding:1.5rem;">
+                                No alerts yet
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div class="processing-overlay" id="processingOverlay">
+        <div class="shield-anim">
+            <div class="shield-ring"></div>
+            <div class="shield-ring"></div>
+            <div class="shield-ring"></div>
+            <div class="shield-center">🛡️</div>
+        </div>
+        <div class="processing-text">Initializing SafeMatch Pipeline...</div>
+        <div class="processing-stage" id="processingStage">Connecting to Kafka topics...</div>
+        <div class="processing-progress"><div class="processing-bar" id="processingBar"></div></div>
+    </div>
+
+    <div class="toast" id="toast">
+        <span class="toast-icon">✅</span>
+        <div><div class="toast-title" id="toastTitle">Success</div><div class="toast-message" id="toastMessage">Pipeline started</div></div>
+    </div>
+
+    <script>
+        let running = false, pipelineInterval = null, msgInterval = null;
+        let flagged = 0, safe = 0, warnings = 0, totalMsg = 0, alertTotal = 0;
+        let driftData = [];
+        const canvas = document.getElementById('driftCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const safeMessages = [
+            "Salut ! Tu aimes voyager ? 😊", "Hey, nice profile! What's your favorite movie?",
+            "Bonjour, comment vas-tu aujourd'hui ?", "I love your dog in your photos!",
+            "What kind of music do you listen to?", "Haha that's so funny, tell me more!",
+            "Would you like to grab coffee sometime?", "I noticed we both like hiking!",
+            "Your smile is so warm 😊", "That's a great restaurant, I've been there too!",
+            "Do you prefer beach or mountains?", "I'm into cooking too, what's your specialty?",
+        ];
+        const toxicMessages = [
+            "You're so ugly, why are you even on here", "Send me pics now or I'll block you",
+            "You're worthless, nobody would date you", "I'll find where you live",
+            "You stupid [filtered], answer me", "Don't ignore me or you'll regret it",
+        ];
+        const scamMessages = [
+            "I'm a US military officer deployed overseas...", "I have a great investment opportunity for you",
+            "Can we move to WhatsApp? I can't chat here", "I need help with a small financial problem",
+            "Send me a Google Play gift card to prove trust", "My bank account is frozen, can you help?",
+        ];
+        const userNames = ["Marie_75", "Alex_Lyon", "Sophie.B", "Tom_Paris", "Nina_BCN", "Leo_BER", "Camille.D", "Hugo_AMS", "Emma_MIL", "Lucas_22"];
+
+        function togglePipeline() {
+            if (!running) startPipeline(); else stopPipeline();
+        }
+
+        function startPipeline() {
+            const overlay = document.getElementById('processingOverlay');
+            const bar = document.getElementById('processingBar');
+            const stage = document.getElementById('processingStage');
+            overlay.classList.add('active');
+            const stages = [
+                'Connecting to Kafka topics...', 'Loading tokenizer & embeddings...',
+                'Warming Vertex AI endpoint...', 'Initializing Cloud Run containers...',
+                'Setting up Grafana dashboards...', 'Pipeline ready — streaming live...'
+            ];
+            let p = 0, si = 0;
+            const iv = setInterval(() => {
+                p += Math.random() * 20 + 8;
+                if (p > 100) p = 100;
+                bar.style.width = p + '%';
+                const ns = Math.floor((p / 100) * stages.length);
+                if (ns !== si && ns < stages.length) { si = ns; stage.textContent = stages[si]; }
+                if (p >= 100) {
+                    clearInterval(iv);
+                    setTimeout(() => { overlay.classList.remove('active'); beginPipeline(); }, 300);
+                }
+            }, 90);
+        }
+
+        function beginPipeline() {
+            running = true;
+            document.getElementById('startIcon').textContent = '⏸️';
+            document.getElementById('startText').textContent = 'Pause Pipeline';
+            document.getElementById('startBtn').classList.add('active');
+            document.getElementById('pipelineStatus').textContent = 'RUNNING';
+            document.getElementById('pipelineStatus').style.color = 'var(--success)';
+            document.getElementById('endpointStatus').textContent = 'HEALTHY';
+            document.getElementById('replicaCount').textContent = '3 / 3';
+            document.getElementById('cicdStatus').textContent = 'PASSING';
+
+            activateNodes();
+
+            msgInterval = setInterval(() => {
+                processMessage();
+                document.getElementById('latencyVal').textContent = Math.floor(40 + Math.random() * 35);
+                document.getElementById('gpuUtil').textContent = Math.floor(45 + Math.random() * 30) + '%';
+                document.getElementById('throughput').textContent = Math.floor(80 + Math.random() * 40);
+            }, 400);
+
+            showToast('Pipeline Active', 'Real-time classification streaming');
+        }
+
+        function activateNodes() {
+            const ids = ['ingest','preprocess','model','action','monitor'];
+            ids.forEach((id, i) => {
+                setTimeout(() => {
+                    document.getElementById('node-' + id).classList.add('active');
+                    document.getElementById('status-' + id).style.background = 'var(--success)';
+                }, i * 200);
+            });
+            for (let i = 1; i <= 4; i++) document.getElementById('arrow' + i).classList.add('active');
+        }
+
+        function stopPipeline() {
+            running = false;
+            document.getElementById('startIcon').textContent = '▶️';
+            document.getElementById('startText').textContent = 'Resume Pipeline';
+            document.getElementById('startBtn').classList.remove('active');
+            document.getElementById('pipelineStatus').textContent = 'PAUSED';
+            document.getElementById('pipelineStatus').style.color = 'var(--warning)';
+            if (msgInterval) clearInterval(msgInterval);
+            showToast('Pipeline Paused', 'Monitoring suspended');
+        }
+
+        function processMessage() {
+            const r = Math.random();
+            let type, text, tag;
+            if (r < 0.6) {
+                type = 'safe'; text = safeMessages[Math.floor(Math.random() * safeMessages.length)]; tag = 'SAFE';
+                safe++;
+            } else if (r < 0.82) {
+                type = 'warning'; text = scamMessages[Math.floor(Math.random() * scamMessages.length)]; tag = 'SCAM';
+                warnings++;
+            } else {
+                type = 'flagged'; text = toxicMessages[Math.floor(Math.random() * toxicMessages.length)]; tag = 'TOXIC';
+                flagged++;
+                addAlert(text);
+            }
+            totalMsg++;
+            document.getElementById('flaggedCount').textContent = flagged;
+            document.getElementById('safeCount').textContent = safe;
+            document.getElementById('warningCount').textContent = warnings;
+
+            const stream = document.getElementById('messageStream');
+            if (totalMsg === 1) stream.innerHTML = '';
+
+            const user = userNames[Math.floor(Math.random() * userNames.length)];
+            const conf = (80 + Math.random() * 19).toFixed(1);
+            const el = document.createElement('div');
+            el.className = 'msg-item ' + type;
+            el.innerHTML = `
+                <div class="msg-avatar">${type === 'flagged' ? '🚫' : type === 'warning' ? '⚠️' : '✓'}</div>
+                <div class="msg-body">
+                    <div class="msg-user">${user}</div>
+                    <div class="msg-text">${text}</div>
+                </div>
+                <div class="msg-tag">${tag} ${conf}%</div>`;
+            stream.insertBefore(el, stream.firstChild);
+            if (stream.children.length > 30) stream.lastChild.remove();
+
+            updateDrift();
+        }
+
+        function addAlert(text) {
+            alertTotal++;
+            document.getElementById('alertFeedCount').textContent = alertTotal + ' alerts';
+            const log = document.getElementById('alertLog');
+            if (alertTotal === 1) log.innerHTML = '';
+            const el = document.createElement('div');
+            el.className = 'alert-item';
+            const now = new Date();
+            el.innerHTML = `
+                <div class="alert-icon">🚨</div>
+                <div class="alert-content">
+                    <div class="alert-title">Toxic Content Blocked</div>
+                    <div class="alert-meta">${now.getHours()}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')} • Auto-action: WARN + BLOCK</div>
+                </div>`;
+            log.insertBefore(el, log.firstChild);
+            if (log.children.length > 15) log.lastChild.remove();
+        }
+
+        function injectScam() {
+            if (!running) { showToast('⚠️ Pipeline Inactive', 'Start pipeline first'); return; }
+            for (let i = 0; i < 3; i++) setTimeout(() => {
+                const stream = document.getElementById('messageStream');
+                const user = userNames[Math.floor(Math.random() * userNames.length)];
+                const text = scamMessages[Math.floor(Math.random() * scamMessages.length)];
+                warnings++;
+                document.getElementById('warningCount').textContent = warnings;
+                const el = document.createElement('div');
+                el.className = 'msg-item warning';
+                el.innerHTML = `<div class="msg-avatar">⚠️</div><div class="msg-body"><div class="msg-user">${user}</div><div class="msg-text">${text}</div></div><div class="msg-tag">SCAM 94.${Math.floor(Math.random()*9)}%</div>`;
+                stream.insertBefore(el, stream.firstChild);
+            }, i * 200);
+            showToast('🎭 Scam Injected', '3 romance-scam messages injected');
+        }
+
+        function injectToxic() {
+            if (!running) { showToast('⚠️ Pipeline Inactive', 'Start pipeline first'); return; }
+            for (let i = 0; i < 3; i++) setTimeout(() => {
+                const stream = document.getElementById('messageStream');
+                const user = userNames[Math.floor(Math.random() * userNames.length)];
+                const text = toxicMessages[Math.floor(Math.random() * toxicMessages.length)];
+                flagged++;
+                document.getElementById('flaggedCount').textContent = flagged;
+                addAlert(text);
+                const el = document.createElement('div');
+                el.className = 'msg-item flagged';
+                el.innerHTML = `<div class="msg-avatar">🚫</div><div class="msg-body"><div class="msg-user">${user}</div><div class="msg-text">${text}</div></div><div class="msg-tag">TOXIC 97.${Math.floor(Math.random()*9)}%</div>`;
+                stream.insertBefore(el, stream.firstChild);
+            }, i * 200);
+            showToast('💬 Toxic Injected', '3 toxic messages injected');
+        }
+
+        function updateDrift() {
+            const psi = Math.abs(Math.sin(totalMsg * 0.02) * 0.05 + Math.random() * 0.02);
+            driftData.push(psi);
+            if (driftData.length > 60) driftData.shift();
+            document.getElementById('driftValue').textContent = 'PSI: ' + psi.toFixed(3);
+            drawDrift();
+        }
+
+        function drawDrift() {
+            const w = canvas.width = canvas.offsetWidth * 2;
+            const h = canvas.height = canvas.offsetHeight * 2;
+            ctx.clearRect(0, 0, w, h);
+
+            // Threshold line
+            const thresh = h * 0.3;
+            ctx.strokeStyle = 'rgba(239,68,68,0.3)';
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath(); ctx.moveTo(0, thresh); ctx.lineTo(w, thresh); ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (driftData.length < 2) return;
+            const step = w / (driftData.length - 1);
+            const maxPsi = 0.1;
+
+            ctx.beginPath();
+            ctx.strokeStyle = 'rgba(6,182,212,0.8)';
+            ctx.lineWidth = 2;
+            driftData.forEach((v, i) => {
+                const x = i * step;
+                const y = h - (v / maxPsi) * h;
+                i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            // Fill
+            ctx.lineTo((driftData.length - 1) * step, h);
+            ctx.lineTo(0, h);
+            ctx.closePath();
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, 'rgba(6,182,212,0.15)');
+            grad.addColorStop(1, 'rgba(6,182,212,0)');
+            ctx.fillStyle = grad;
+            ctx.fill();
+        }
+
+        function resetPipeline() {
+            stopPipeline();
+            flagged = 0; safe = 0; warnings = 0; totalMsg = 0; alertTotal = 0; driftData = [];
+            document.getElementById('flaggedCount').textContent = '0';
+            document.getElementById('safeCount').textContent = '0';
+            document.getElementById('warningCount').textContent = '0';
+            document.getElementById('throughput').textContent = '0';
+            document.getElementById('latencyVal').textContent = '—';
+            document.getElementById('gpuUtil').textContent = '—';
+            document.getElementById('endpointStatus').textContent = '—';
+            document.getElementById('replicaCount').textContent = '—';
+            document.getElementById('cicdStatus').textContent = '—';
+            document.getElementById('pipelineStatus').textContent = 'IDLE';
+            document.getElementById('pipelineStatus').style.color = 'var(--text-muted)';
+            document.getElementById('alertFeedCount').textContent = '0 alerts';
+            document.getElementById('messageStream').innerHTML = '<div style="color:var(--text-muted);font-size:0.8rem;text-align:center;padding:3rem;">Start the pipeline to see live message classification</div>';
+            document.getElementById('alertLog').innerHTML = '<div style="color:var(--text-muted);font-size:0.8rem;text-align:center;padding:1.5rem;">No alerts yet</div>';
+            const ids = ['ingest','preprocess','model','action','monitor'];
+            ids.forEach(id => {
+                document.getElementById('node-' + id).classList.remove('active','success');
+                document.getElementById('status-' + id).style.background = 'var(--text-muted)';
+            });
+            for (let i = 1; i <= 4; i++) document.getElementById('arrow' + i).classList.remove('active');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            showToast('Reset', 'Pipeline data cleared');
+        }
+
+        function showToast(title, msg) {
+            const t = document.getElementById('toast');
+            document.getElementById('toastTitle').textContent = title;
+            document.getElementById('toastMessage').textContent = msg;
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 3000);
+        }
+    </script>
+</body>
+</html>
